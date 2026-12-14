@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#174ea6">
+<title>Control de Horas y Salario</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#172033;background:#f3f6fb}
+*{box-sizing:border-box}body{margin:0;padding:16px;max-width:720px;margin:auto}
+header{padding:18px 4px}h1{font-size:25px;margin:0 0 5px}p{color:#5b6475;margin:5px 0}
+.card{background:white;border-radius:16px;padding:18px;margin:12px 0;box-shadow:0 2px 12px #14213d12}
+.now{font-size:32px;font-weight:750;font-variant-numeric:tabular-nums}
+.buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+button{border:0;border-radius:12px;padding:15px 10px;font-weight:700;font-size:15px;cursor:pointer}
+.entry{background:#16834a;color:white}.exit{background:#174ea6;color:white}
+button:disabled{opacity:.4;cursor:not-allowed}.muted{background:#e9eef7;color:#27364d}
+label{display:block;font-weight:650;margin:12px 0 5px}input{width:100%;padding:12px;border:1px solid #cbd4e1;border-radius:10px;font:inherit}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{background:#f3f6fb;border-radius:12px;padding:13px}.stat strong{display:block;font-size:22px;margin-top:4px}
+.item{border-top:1px solid #e6eaf0;padding:12px 0}.item:first-child{border-top:0}.itemhead{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.small{font-size:13px;color:#667085}.danger{color:#b42318;background:#fff0ef;padding:9px 12px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.actions button{padding:10px 12px}
+</style>
+</head>
+<body>
+<header><h1>Control de Horas y Salario</h1><p>Registrá tu entrada y salida con la hora exacta del teléfono.</p></header>
+<section class="card">
+  <div class="small">Hora actual del teléfono</div>
+  <div class="now" id="clock">--:--:--</div>
+  <div class="small" id="today"></div>
+  <div class="buttons">
+    <button class="entry" id="inBtn" onclick="markIn()">MARCAR ENTRADA</button>
+    <button class="exit" id="outBtn" onclick="markOut()" disabled>MARCAR SALIDA</button>
+  </div>
+  <p id="status" aria-live="polite">Tocá “Marcar entrada” cuando comiences a trabajar.</p>
+</section>
+<section class="card">
+  <h2 style="margin-top:0">Resumen del mes</h2>
+  <div class="stats">
+    <div class="stat"><span class="small">Horas trabajadas</span><strong id="monthHours">0 h</strong></div>
+    <div class="stat"><span class="small">Salario estimado</span><strong id="monthPay">$ 0</strong></div>
+    <div class="stat"><span class="small">Días registrados</span><strong id="monthDays">0</strong></div>
+    <div class="stat"><span class="small">Valor por hora</span><strong id="rateLabel">$ 200</strong></div>
+  </div>
+  <label for="rate">Valor de la hora (UYU)</label>
+  <input id="rate" type="number" min="0" step="1" value="200" onchange="saveRate()">
+  <label for="break">Descanso no pago por jornada (minutos)</label>
+  <input id="break" type="number" min="0" step="1" value="0" onchange="saveBreak()">
+  <p class="small">El descanso se descuenta del total diario al calcular las horas y el salario.</p>
+</section>
+<section class="card">
+  <h2 style="margin-top:0">Registros</h2>
+  <div id="records"><p class="small">Todavía no hay jornadas registradas.</p></div>
+  <div class="actions">
+    <button class="muted" onclick="exportCSV()">Exportar CSV</button>
+    <button class="danger" onclick="clearMonth()">Borrar registros del mes</button>
+  </div>
+</section>
+<p class="small">Los registros se guardan en este teléfono y navegador. El salario es una estimación bruta, antes de descuentos.</p>
+<script>
+const KEY='controlHorasSalario_exact_v2';
+let data=JSON.parse(localStorage.getItem(KEY)||'{"days":[],"active":null,"rate":200,"break":0}');
+const $=id=>document.getElementById(id);
+function save(){localStorage.setItem(KEY,JSON.stringify(data));render()}
+function dateKey(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function time(d){return d.toLocaleTimeString('es-UY',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})}
+function dateText(d){return d.toLocaleDateString('es-UY',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}
+function markIn(){
+ if(data.active){return}
+ const d=new Date();
+ data.active={date:dateKey(d),in:d.toISOString(),inLocal:time(d)};
+ save();$('status').textContent='Entrada registrada a las '+time(d)+'. Cuando termines, tocá “Marcar salida”.';
+}
+function markOut(){
+ if(!data.active)return;
+ const d=new Date(), start=new Date(data.active.in);
+ if(d<start){alert('La hora de salida no puede ser anterior a la entrada.');return}
+ data.days.unshift({...data.active,out:d.toISOString(),outLocal:time(d),break:Number(data.break)||0});
+ data.active=null;save();$('status').textContent='Salida registrada a las '+time(d)+'. ¡Jornada guardada!';
+}
+function saveRate(){data.rate=Math.max(0,Number($('rate').value)||0);save()}
+function saveBreak(){data.break=Math.max(0,Number($('break').value)||0);save()}
+function duration(day){
+ const ms=new Date(day.out)-new Date(day.in)-Math.max(0,Number(day.break)||0)*60000;
+ return Math.max(0,ms/3600000);
+}
+function money(n){return n.toLocaleString('es-UY',{style:'currency',currency:'UYU',maximumFractionDigits:0})}
+function render(){
+ $('rate').value=data.rate??200;$('break').value=data.break??0;$('rateLabel').textContent=money(Number(data.rate)||0);
+ $('inBtn').disabled=!!data.active;$('outBtn').disabled=!data.active;
+ if(data.active){$('status').textContent='Entrada marcada: '+data.active.inLocal+' · '+data.active.date+'.'}
+ const now=new Date(), month=dateKey(now).slice(0,7), days=data.days.filter(x=>x.date.slice(0,7)===month);
+ const hours=days.reduce((s,x)=>s+duration(x),0);
+ $('monthHours').textContent=hours.toFixed(2)+' h';$('monthPay').textContent=money(hours*(Number(data.rate)||0));$('monthDays').textContent=days.length;
+ $('records').innerHTML=data.days.length?data.days.map((x,i)=>`<div class="item"><div class="itemhead"><strong>${new Date(x.date+'T12:00:00').toLocaleDateString('es-UY',{day:'2-digit',month:'short',year:'numeric'})}</strong><strong>${duration(x).toFixed(2)} h</strong></div><div class="small">Entrada: ${x.inLocal||time(new Date(x.in))} · Salida: ${x.outLocal||time(new Date(x.out))}</div><div class="small">Descanso: ${x.break||0} min · Estimado: ${money(duration(x)*(Number(data.rate)||0))}</div><div class="actions"><button class="danger" onclick="removeDay(${i})">Eliminar</button></div></div>`).join(''):'<p class="small">Todavía no hay jornadas registradas.</p>';
+}
+function removeDay(i){if(confirm('¿Eliminar esta jornada?')){data.days.splice(i,1);save()}}
+function clearMonth(){const m=dateKey(new Date()).slice(0,7);if(confirm('¿Borrar todos los registros de este mes?')){data.days=data.days.filter(x=>x.date.slice(0,7)!==m);save()}}
+function exportCSV(){
+ const rows=[['Fecha','Entrada','Salida','Descanso (min)','Horas','Salario estimado']];
+ data.days.forEach(x=>rows.push([x.date,x.inLocal||time(new Date(x.in)),x.outLocal||time(new Date(x.out)),x.break,duration(x).toFixed(2),(duration(x)*(Number(data.rate)||0)).toFixed(2)]));
+ const csv=rows.map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(';')).join('\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download='control-horas.csv';a.click();URL.revokeObjectURL(a.href)
+}
+function tick(){const d=new Date();$('clock').textContent=time(d);$('today').textContent=dateText(d)}
+tick();setInterval(tick,1000);render();
+</script>
+</body></html>
